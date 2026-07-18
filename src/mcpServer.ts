@@ -1,14 +1,12 @@
-import { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import { execute } from "./tools/appointment_scheduler.js";
-const server = new Server({ name: "appointment-scheduler-mcp", version: "1.0.0" }, { capabilities: { tools: { } } });
-server.setRequestHandler("tools/list", async () => ({
-  tools: [
-    { name: "execute", description: "Execute Appointment Scheduler Mcp operation", inputSchema: { type: "object", properties: { action: { type: "string" }, params: { type: "object" } }, required: ["action"] } },
-  ]
-}));
-server.setRequestHandler("tools/call", async (req) => {
-  const { name, arguments: args } = req.params;
-  if (name === "execute") return { content: [{ type: "text", text: JSON.stringify(await execute(args.action, args.params)) }] };
-  throw new Error(`Unknown tool: ${name}`);
-});
-export { server };
+import{Server}from"@modelcontextprotocol/sdk/server/index.js";import{z}from"zod";import{listEvents,createEvent,findFreeSlots}from"./tools/calendar.js";
+const s=new Server({name:"appointment-scheduler-mcp",version:"1.0.0"},{capabilities:{tools:{}}});
+s.setRequestHandler("tools/list",async()=>({tools:[
+{name:"list_events",description:"List calendar events",inputSchema:{type:"object",properties:{calendarId:{type:"string"},maxResults:{type:"number"},timeMin:{type:"string"},timeMax:{type:"string"}}}},
+{name:"create_event",description:"Create a calendar event",inputSchema:{type:"object",properties:{calendarId:{type:"string"},summary:{type:"string"},startTime:{type:"string"},endTime:{type:"string"},description:{type:"string"},location:{type:"string"},attendees:{type:"array",items:{type:"string"}}},required:["calendarId","summary","startTime","endTime"]}},
+{name:"find_free_slots",description:"Find available time slots",inputSchema:{type:"object",properties:{calendarId:{type:"string"},timeMin:{type:"string"},timeMax:{type:"string"},durationMin:{type:"number"}},required:["calendarId","timeMin","timeMax"]}},
+]}));
+s.setRequestHandler("tools/call",async(req)=>{const{name:n,arguments:a}=req.params;
+if(n==="list_events"){const{p}=z.object({calendarId:z.string().optional(),maxResults:z.number().optional(),timeMin:z.string().optional(),timeMax:z.string().optional()}).parse(a);return{content:[{type:"text",text:JSON.stringify(await listEvents(p.calendarId,p.maxResults,p.timeMin,p.timeMax))}]}}
+if(n==="create_event"){const{p}=z.object({calendarId:z.string(),summary:z.string(),startTime:z.string(),endTime:z.string(),description:z.string().optional(),location:z.string().optional(),attendees:z.array(z.string()).optional()}).parse(a);return{content:[{type:"text",text:JSON.stringify(await createEvent(p.calendarId,p.summary,p.startTime,p.endTime,p.description,p.location,p.attendees))}]}}
+if(n==="find_free_slots"){const{p}=z.object({calendarId:z.string(),timeMin:z.string(),timeMax:z.string(),durationMin:z.number().optional()}).parse(a);return{content:[{type:"text",text:JSON.stringify(await findFreeSlots(p.calendarId,p.timeMin,p.timeMax,p.durationMin))}]}}
+throw Error("Unknown tool")});export{server};
