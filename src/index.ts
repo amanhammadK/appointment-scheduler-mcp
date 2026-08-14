@@ -23,5 +23,5 @@ app.get("/health", (_, res) => {
 });
 
 app.listen(PORT, () => {
-  console.log(\`appointment-scheduler-mcp MCP server running on port ${PORT}\`);
+  console.log(`appointment-scheduler-mcp MCP server running on port ${PORT}`);
 });

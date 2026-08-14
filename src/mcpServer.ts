@@ -1,9 +1,12 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { listEvents, createEvent, findFreeSlots, detectConflicts, findOptimalSlot, addBufferTime, analyzeMeetings } from "./tools/calendar.js";
+import {
+  listEvents, createEvent, findFreeSlots, detectConflicts, findOptimalSlot,
+  addBufferTime, analyzeMeetings, solveScheduleConstraints, optimizeTimeZone, schedulingAnalytics,
+} from "./tools/calendar.js";
 
 export const server = new Server(
-  { name: "appointment-scheduler-mcp", version: "1.0.0" },
+  { name: "appointment-scheduler-mcp", version: "2.0.0" },
   { capabilities: { tools: {} } }
 );
 
@@ -55,7 +58,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
     },
     {
       name: "detect_conflicts",
-      description: "Find overlapping events in a calendar with overlap duration",
+      description: "Find overlapping events with overlap duration, severity, and resolution suggestions",
       inputSchema: {
         type: "object",
         properties: {
@@ -68,7 +71,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
     },
     {
       name: "find_optimal_slot",
-      description: "Find the best meeting time considering attendees' availability and preferences",
+      description: "Find the best meeting time considering attendees' availability, preferences, and time zones",
       inputSchema: {
         type: "object",
         properties: {
@@ -83,8 +86,59 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
       },
     },
     {
+      name: "solve_schedule_constraints",
+      description: "Multi-party constraint solving: intersect free slots across attendee calendars with working hours, time zones, and buffers",
+      inputSchema: {
+        type: "object",
+        properties: {
+          attendees: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                calendarId: { type: "string" },
+                timeZone: { type: "string", default: "UTC" },
+                preferredStartHour: { type: "number", default: 9 },
+                preferredEndHour: { type: "number", default: 17 },
+              },
+              required: ["calendarId"],
+            },
+          },
+          durationMinutes: { type: "number" },
+          daysToSearch: { type: "number", default: 5 },
+          bufferMinutes: { type: "number", default: 0 },
+        },
+        required: ["attendees", "durationMinutes"],
+      },
+    },
+    {
+      name: "optimize_time_zone",
+      description: "Find slots optimized for participants spread across time zones, returning local times for each attendee",
+      inputSchema: {
+        type: "object",
+        properties: {
+          attendees: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                calendarId: { type: "string" },
+                timeZone: { type: "string", default: "UTC" },
+                preferredStartHour: { type: "number", default: 9 },
+                preferredEndHour: { type: "number", default: 17 },
+              },
+              required: ["calendarId"],
+            },
+          },
+          durationMinutes: { type: "number" },
+          daysToSearch: { type: "number", default: 5 },
+        },
+        required: ["attendees", "durationMinutes"],
+      },
+    },
+    {
       name: "add_buffer_time",
-      description: "Suggest buffer time between meetings to prevent back-to-back scheduling",
+      description: "Suggest buffer time between meetings, detect back-to-back density, and report load analysis",
       inputSchema: {
         type: "object",
         properties: {
@@ -98,7 +152,19 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
     },
     {
       name: "analyze_meetings",
-      description: "Analyze meeting frequency, duration patterns, and attendee load over a period",
+      description: "Meeting hygiene: analyze frequency, duration, load, busiest hours, back-to-back density, and focus-time ratio",
+      inputSchema: {
+        type: "object",
+        properties: {
+          calendarId: { type: "string" },
+          days: { type: "number", default: 30 },
+        },
+        required: ["calendarId"],
+      },
+    },
+    {
+      name: "scheduling_analytics",
+      description: "Scheduling analytics: meeting frequency and trend, duration distribution, and attendance analytics",
       inputSchema: {
         type: "object",
         properties: {
@@ -112,7 +178,8 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
 }));
 
 server.setRequestHandler(CallToolRequestSchema, async (request) => {
-  const { name, arguments: args } = request.params;
+  const { name } = request.params;
+  const args: any = request.params.arguments ?? {};
   switch (name) {
     case "list_events":
       return { content: [{ type: "text", text: JSON.stringify(await listEvents(args.calendarId, args.maxResults, args.timeMin, args.timeMax), null, 2) }] };
@@ -128,6 +195,12 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       return { content: [{ type: "text", text: JSON.stringify(await addBufferTime(args.calendarId, args.timeMin, args.timeMax, args.bufferMinutes || 15), null, 2) }] };
     case "analyze_meetings":
       return { content: [{ type: "text", text: JSON.stringify(await analyzeMeetings(args.calendarId, args.days || 30), null, 2) }] };
+    case "solve_schedule_constraints":
+      return { content: [{ type: "text", text: JSON.stringify(await solveScheduleConstraints(args.attendees || [], args.durationMinutes, args.daysToSearch || 5, args.bufferMinutes || 0), null, 2) }] };
+    case "optimize_time_zone":
+      return { content: [{ type: "text", text: JSON.stringify(await optimizeTimeZone(args.attendees || [], args.durationMinutes, args.daysToSearch || 5), null, 2) }] };
+    case "scheduling_analytics":
+      return { content: [{ type: "text", text: JSON.stringify(await schedulingAnalytics(args.calendarId, args.days || 30), null, 2) }] };
     default:
       throw new Error("Unknown tool");
   }

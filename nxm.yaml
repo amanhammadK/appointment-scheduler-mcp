@@ -9,8 +9,8 @@ marketplace:
   enabled: true
   pricing:
     currency: "USDC"
-    amount: 0.00
-    model: "free"
+    amount: 49.00
+    model: "one-time"
   tags:
     - "mcp"
     - "nxm"
